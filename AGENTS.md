@@ -42,6 +42,8 @@ This file provides context for the next AI coding session (Crush/Cursor/Windsurf
 
 4. **Build System**
    - Makefile with targets: `all`, `test`, `e2e`, `features`, `clean`
+   - Static linking by default (truly standalone)
+   - Auto-embeds netwatch_kern.o into binary using xxd
    - Auto-generates vmlinux.h for kernel types
    - No buffering for test reliability
 
@@ -79,14 +81,28 @@ netwatch/
 bash setup.bash
 
 # Or manually
-sudo apt install -y clang libbpf-dev linux-headers-$(uname -r) make
+sudo apt install -y clang libbpf-dev linux-headers-$(uname -r) make xxd
 
-# Build the project
+# Build the project (static linking by default)
 make
 
 # Build artifacts
-- netwatch           # 29KB binary
-- netwatch_kern.o    # 24KB eBPF object
+- netwatch           # 2.2MB static binary (portable, no external files)
+- netwatch_kern.o    # 24KB eBPF object (not needed, bytecode embedded)
+```
+
+### Static Binary
+The binary is always statically linked and truly standalone. It can be copied to any compatible Linux system:
+- **No runtime library requirements** (libbpf, libelf, zlib, zstd, pthread all embedded)
+- **No external files needed** (eBPF bytecode embedded in binary)
+- Larger size (~2.2MB) due to bundled libraries
+- Use for distribution or systems without build tools
+- Requires kernel 5.0+ with eBPF support on target system
+
+**Verify static linking:**
+```bash
+file netwatch  # Should show "statically linked"
+ldd netwatch   # Should say "not a dynamic executable" (exit code 1)
 ```
 
 ---
@@ -308,7 +324,7 @@ grep sendfile /proc/kallsyms | grep " T "
 ### 2. Build & Test
 ```bash
 cd /path/to/netwatch
-make clean && make
+make clean && make          # Static build (portable)
 make test
 ```
 
@@ -393,16 +409,23 @@ sudo bpftool map dump name traffic_map
 2. Resolved "kernel support varies" confusion
 3. Created comprehensive TAP test suite
 4. Achieved 100% test pass rate (15/15)
+5. Implemented static linking by default (removed dynamic linking option)
+6. Embedded eBPF bytecode into binary (truly standalone)
+7. Simplified Makefile - static linking is now the default
 
 ### Files Modified Recently
 - `netwatch_kern.c`: Fixed probe names
-- `netwatch.c`: Added sendfile64 and do_sendfile probes
+- `netwatch.c`: Added sendfile64/do_sendfile probes; added embedded bytecode loading with bpf_object__open_mem()
 - `tests/`: Created complete test framework
+- `Makefile`: Made static linking the default; removed dynamic linking option; embedded bytecode via xxd
+- `setup.bash`: Added xxd dependency for bytecode embedding
 
 ### Current Status
 - ✅ All core features working
 - ✅ All advanced features working
 - ✅ All tests passing
+- ✅ Static linking by default (verified: `ldd` reports "not a dynamic executable")
+- ✅ No external files required on target system
 - ✅ Production ready
 
 ---

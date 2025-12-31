@@ -19,7 +19,8 @@ netwatch is an eBPF-based CLI tool for monitoring network traffic (Mbps) by proc
 
 - Linux kernel with eBPF support (kernel 5.0+ recommended)
 - Root privileges (required for eBPF operations)
-- libbpf and clang
+- Build dependencies: libbpf, clang, xxd (only needed for building)
+- No runtime dependencies required (binary is statically linked)
 
 ## Installation
 
@@ -37,7 +38,7 @@ Build the project:
 make
 ```
 
-This will create the `netwatch` executable.
+This will create a static `netwatch` executable (~2.2MB). The binary is standalone and can be copied to any compatible Linux system without installing dependencies.
 
 ## Usage
 

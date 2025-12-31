@@ -1,6 +1,10 @@
 #!/bin/bash
 set -e
 
+# This script installs build-time dependencies only.
+# The resulting netwatch binary is statically linked and requires
+# no runtime dependencies on the target system (except kernel 5.0+).
+
 echo "Installing eBPF development dependencies..."
 
 apt-get update
@@ -13,6 +17,7 @@ apt-get install -y \
     build-essential \
     make \
     pkg-config \
-    linux-tools-common
+    linux-tools-common \
+    xxd
 
 echo "Dependencies installed successfully!"

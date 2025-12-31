@@ -6,6 +6,10 @@ netwatch
 *.dll
 *.exe
 
+# Embedded eBPF bytecode (generated)
+*.embed.c
+*.embed.o
+
 # Build artifacts
 *.a
 *.la

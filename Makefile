@@ -1,13 +1,16 @@
 CC = clang
-CFLAGS_USER = -g -O2 -Wall -I/usr/include/bpf
-LDFLAGS = -lbpf -lelf
-
-.PHONY: all clean test e2e
+CFLAGS = -g -O2 -Wall -I/usr/include/bpf
 
 all: netwatch
 
-netwatch: netwatch_kern.o netwatch.c
-	$(CC) $(CFLAGS_USER) -o $@ netwatch.c $(LDFLAGS)
+netwatch_kern.embed.c: netwatch_kern.o
+	xxd -i $< $@
+
+netwatch_kern.embed.o: netwatch_kern.embed.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+netwatch: netwatch_kern.embed.o netwatch.c
+	$(CC) $(CFLAGS) -static -o $@ netwatch.c netwatch_kern.embed.o -lbpf -lelf -lz -lzstd -pthread
 
 netwatch_kern.o: netwatch_kern.c netwatch.h vmlinux.h
 	$(CC) -O2 -g -target bpf -D__TARGET_ARCH_x86 \
