@@ -90,6 +90,33 @@ Clean build artifacts:
 make clean
 ```
 
+## Testing
+
+Run the complete test suite:
+
+```bash
+make test
+```
+
+Or run specific test suites:
+
+```bash
+# E2E tests (basic functionality)
+make e2e
+
+# Feature tests (advanced features)
+make features
+```
+
+The test suite uses TAP (Test Anything Protocol) for easy CI/CD integration and provides:
+
+- **15 tests** across E2E and feature test suites
+- Validates socket send/recv, sendfile, splice, vmsplice
+- Checks traffic capture, TX/RX tracking, process identification
+- Tests clean startup/shutdown and error handling
+
+See `tests/README.md` for detailed test documentation.
+
 ## Files
 
 - `netwatch_kern.c` - eBPF kernel-space code

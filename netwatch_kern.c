@@ -107,8 +107,21 @@ int kretprobe_sys_sendfile(struct pt_regs *ctx)
     return 0;
 }
 
-SEC("kretprobe/ksys_sendfile")
-int kretprobe_ksys_sendfile(struct pt_regs *ctx)
+SEC("kretprobe/__x64_sys_sendfile64")
+int kretprobe_sys_sendfile64(struct pt_regs *ctx)
+{
+    ssize_t ret = PT_REGS_RC(ctx);
+
+    if (ret <= 0)
+        return 0;
+
+    update_tx(ret);
+
+    return 0;
+}
+
+SEC("kretprobe/do_sendfile")
+int kretprobe_do_sendfile(struct pt_regs *ctx)
 {
     ssize_t ret = PT_REGS_RC(ctx);
 

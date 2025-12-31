@@ -51,6 +51,10 @@ int main(int argc, char **argv)
     struct timespec ts_start, ts_end;
     double elapsed_time;
 
+    // Disable output buffering for testing
+    setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);
+
     if (argc != 1) {
         fprintf(stderr, "Usage: %s\n", argv[0]);
         return 1;
@@ -79,10 +83,14 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    struct bpf_program *prog_do_sendfile = NULL;
+    struct bpf_link *link_do_sendfile = NULL;
+
     prog_send = bpf_object__find_program_by_name(obj, "kprobe_sock_sendmsg");
     prog_recv = bpf_object__find_program_by_name(obj, "kretprobe_sock_recvmsg");
-    prog_sendfile64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_sendfile");
-    prog_sendfile = bpf_object__find_program_by_name(obj, "kretprobe_ksys_sendfile");
+    prog_sendfile = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_sendfile");
+    prog_sendfile64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_sendfile64");
+    prog_do_sendfile = bpf_object__find_program_by_name(obj, "kretprobe_do_sendfile");
     prog_splice64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_splice");
     prog_vmsplice64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_vmsplice");
 
@@ -131,11 +139,21 @@ int main(int argc, char **argv)
     if (prog_sendfile) {
         link_sendfile = bpf_program__attach(prog_sendfile);
         if (libbpf_get_error(link_sendfile)) {
-            printf("Warning: Could not attach to ksys_sendfile\n");
+            printf("Warning: Could not attach to __x64_sys_sendfile\n");
             link_sendfile = NULL;
         }
     } else {
         link_sendfile = NULL;
+    }
+
+    if (prog_do_sendfile) {
+        link_do_sendfile = bpf_program__attach(prog_do_sendfile);
+        if (libbpf_get_error(link_do_sendfile)) {
+            printf("Warning: Could not attach to do_sendfile\n");
+            link_do_sendfile = NULL;
+        }
+    } else {
+        link_do_sendfile = NULL;
     }
 
     if (prog_splice64) {
@@ -228,6 +246,8 @@ int main(int argc, char **argv)
         bpf_link__destroy(link_sendfile64);
     if (link_sendfile)
         bpf_link__destroy(link_sendfile);
+    if (link_do_sendfile)
+        bpf_link__destroy(link_do_sendfile);
     if (link_splice64)
         bpf_link__destroy(link_splice64);
     if (link_vmsplice64)
