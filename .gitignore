@@ -1,0 +1,69 @@
+# Compiled binaries
+netwatch
+*.o
+*.so
+*.dylib
+*.dll
+*.exe
+
+# Build artifacts
+*.a
+*.la
+*.lo
+*.slo
+*.loT
+
+# Object files
+*.ko
+*.mod
+*.mod.c
+.*.cmd
+Module.symvers
+modules.order
+
+# vmlinux.h (auto-generated)
+vmlinux.h
+
+# Editor files
+.*.swp
+.*.swo
+*~
+.*
+!.gitignore
+
+# IDE files
+.vscode/
+.idea/
+*.sublime-*
+
+# Backup files
+*.bak
+*.backup
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile.cmake
+
+# Debug files
+*.dSYM/
+*.su
+*.idb
+*.pdb
+
+# Core dumps
+core
+core.*
+
+# Log files
+*.log
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# OS files
+.DS_Store
+Thumbs.db

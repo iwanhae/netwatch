@@ -1,0 +1,85 @@
+#include "vmlinux.h"
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
+#include <bpf/bpf_core_read.h>
+
+#include "netwatch.h"
+
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, MAX_ENTRIES);
+    __type(key, struct traffic_key);
+    __type(value, struct traffic_value);
+} traffic_map SEC(".maps");
+
+SEC("kprobe/sock_sendmsg")
+int kprobe_sock_sendmsg(struct pt_regs *ctx)
+{
+    struct traffic_key key = {};
+    struct traffic_value *val, new_val = {};
+    __u32 pid = bpf_get_current_pid_tgid() >> 32;
+    size_t len;
+
+    if (pid == 0)
+        return 0;
+
+    bpf_probe_read_kernel(&len, sizeof(len), (void *)PT_REGS_PARM3(ctx));
+    if (len <= 0)
+        return 0;
+
+    key.pid = pid;
+    bpf_get_current_comm(&key.comm, sizeof(key.comm));
+    key.ifindex = 0;
+
+    val = bpf_map_lookup_elem(&traffic_map, &key);
+    if (val) {
+        __sync_fetch_and_add(&val->bytes, len);
+        __sync_fetch_and_add(&val->packets, 1);
+        __sync_fetch_and_add(&val->tx_bytes, len);
+        __sync_fetch_and_add(&val->tx_packets, 1);
+    } else {
+        __builtin_memset(&new_val, 0, sizeof(new_val));
+        new_val.bytes = len;
+        new_val.packets = 1;
+        new_val.tx_bytes = len;
+        new_val.tx_packets = 1;
+        bpf_map_update_elem(&traffic_map, &key, &new_val, BPF_ANY);
+    }
+
+    return 0;
+}
+
+SEC("kretprobe/sock_recvmsg")
+int kretprobe_sock_recvmsg(struct pt_regs *ctx)
+{
+    struct traffic_key key = {};
+    struct traffic_value *val, new_val = {};
+    __u32 pid = bpf_get_current_pid_tgid() >> 32;
+    int ret = PT_REGS_RC(ctx);
+
+    if (pid == 0 || ret <= 0)
+        return 0;
+
+    key.pid = pid;
+    bpf_get_current_comm(&key.comm, sizeof(key.comm));
+    key.ifindex = 0;
+
+    val = bpf_map_lookup_elem(&traffic_map, &key);
+    if (val) {
+        __sync_fetch_and_add(&val->bytes, ret);
+        __sync_fetch_and_add(&val->packets, 1);
+        __sync_fetch_and_add(&val->rx_bytes, ret);
+        __sync_fetch_and_add(&val->rx_packets, 1);
+    } else {
+        __builtin_memset(&new_val, 0, sizeof(new_val));
+        new_val.bytes = ret;
+        new_val.packets = 1;
+        new_val.rx_bytes = ret;
+        new_val.rx_packets = 1;
+        bpf_map_update_elem(&traffic_map, &key, &new_val, BPF_ANY);
+    }
+
+    return 0;
+}
+
+char _license[] SEC("license") = "GPL";
