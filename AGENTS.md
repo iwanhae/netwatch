@@ -14,6 +14,7 @@ This file provides context for the next AI coding session (Crush/Cursor/Windsurf
 - Supports multiple data transfer methods: socket I/O, sendfile, splice, vmsplice
 - Minimal overhead, runs entirely in kernel space for collection
 - TAP-based test suite with 100% pass rate
+- **Smart UI**: Shows top N processes by bandwidth, color-coded, with system summary
 
 ---
 
@@ -26,6 +27,12 @@ This file provides context for the next AI coding session (Crush/Cursor/Windsurf
    - TX/RX byte counting per process
    - Process identification (PID + COMM name)
    - Real-time display with MBps calculation
+   - **Smart UI Features**:
+     - Sorts processes by total bandwidth (TX+RX Mbps)
+     - Limits display to top N processes (default: 20, configurable)
+     - Filters by minimum Mbps threshold (default: 0.01, configurable)
+     - Color-coded output: red (>100 Mbps), yellow (>10 Mbps), green (>1 Mbps)
+     - System summary showing total traffic across all displayed processes
    - ANSI color-coded output
 
 2. **Advanced Features**
@@ -104,6 +111,41 @@ The binary is always statically linked and truly standalone. It can be copied to
 file netwatch  # Should show "statically linked"
 ldd netwatch   # Should say "not a dynamic executable" (exit code 1)
 ```
+
+### Usage
+```bash
+# Show top 20 processes with >0.01 Mbps (default)
+sudo ./netwatch
+
+# Show top 10 processes
+sudo ./netwatch -n 10
+
+# Show all processes with any traffic (>0 Mbps)
+sudo ./netwatch -m 0
+
+# Show top 50 processes with >1 Mbps
+sudo ./netwatch -n 50 -m 1
+
+# Show help
+./netwatch --help
+```
+
+**Output Format:**
+```
+PID     COMM                TX (Mbps)    RX (Mbps) TOTAL (Mbps)     TX BYTES     RX BYTES
+-------- ---------------- ------------ ------------ ------------ ------------ ------------
+1838    node                 0.00         0.21         0.21            0        26719
+768090  node                 0.00         0.09         0.09            0        11058
+
+Summary: 2 of 2 processes shown (threshold: 0.01 Mbps)
+System Total: TX=0.00 Mbps, RX=0.30 Mbps, TOTAL=0.30 Mbps
+```
+
+**Color Coding:**
+- **Red** (>100 Mbps): Very high bandwidth
+- **Yellow** (>10 Mbps): High bandwidth
+- **Green** (>1 Mbps): Moderate bandwidth
+- **No color** (<1 Mbps): Low bandwidth
 
 ---
 
@@ -405,25 +447,27 @@ sudo bpftool map dump name traffic_map
 ## Session Context
 
 ### Last Session Focus
-1. Fixed kernel function names for sendfile/splice/vmsplice
-2. Resolved "kernel support varies" confusion
-3. Created comprehensive TAP test suite
-4. Achieved 100% test pass rate (15/15)
-5. Implemented static linking by default (removed dynamic linking option)
-6. Embedded eBPF bytecode into binary (truly standalone)
-7. Simplified Makefile - static linking is now the default
+1. **Improved UI for high-load systems**: Added sorting, limiting, and filtering to handle hundreds of processes
+2. Fixed kernel function names for sendfile/splice/vmsplice
+3. Resolved "kernel support varies" confusion
+4. Created comprehensive TAP test suite
+5. Achieved 100% test pass rate (15/15)
+6. Implemented static linking by default (removed dynamic linking option)
+7. Embedded eBPF bytecode into binary (truly standalone)
+8. Simplified Makefile - static linking is now the default
 
 ### Files Modified Recently
-- `netwatch_kern.c`: Fixed probe names
-- `netwatch.c`: Added sendfile64/do_sendfile probes; added embedded bytecode loading with bpf_object__open_mem()
-- `tests/`: Created complete test framework
-- `Makefile`: Made static linking the default; removed dynamic linking option; embedded bytecode via xxd
-- `setup.bash`: Added xxd dependency for bytecode embedding
+- `netwatch.c`: Added smart UI features (sort by bandwidth, limit top N, filter by threshold, color coding, system summary); removed unused print_stats function
+- `tests/e2e.sh`: Updated to use `-m 0` flag for testing to ensure all traffic is captured
+- `AGENTS.md`: Updated documentation with new UI features and usage examples
 
 ### Current Status
 - ✅ All core features working
 - ✅ All advanced features working
-- ✅ All tests passing
+- ✅ All tests passing (15/15)
+- ✅ Smart UI with sorting, limiting, and filtering for high-load systems
+- ✅ Color-coded bandwidth display
+- ✅ System summary showing total traffic
 - ✅ Static linking by default (verified: `ldd` reports "not a dynamic executable")
 - ✅ No external files required on target system
 - ✅ Production ready

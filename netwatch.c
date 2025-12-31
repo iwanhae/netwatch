@@ -25,19 +25,20 @@ static void sig_handler(int sig)
     exiting = true;
 }
 
-static void print_stats(struct traffic_key *key, struct traffic_value *val,
-                       struct traffic_value *prev_val, double elapsed_time)
+struct process_stat {
+    struct traffic_key key;
+    struct traffic_value val;
+    struct traffic_value prev_val;
+    double tx_mbps;
+    double rx_mbps;
+    double total_mbps;
+};
+
+static int compare_by_total_mbps(const void *a, const void *b)
 {
-    double tx_mbps, rx_mbps, total_mbps;
-
-    tx_mbps = (val->tx_bytes - prev_val->tx_bytes) * 8.0 / (elapsed_time * 1000000.0);
-    rx_mbps = (val->rx_bytes - prev_val->rx_bytes) * 8.0 / (elapsed_time * 1000000.0);
-    total_mbps = tx_mbps + rx_mbps;
-
-    printf("%-7d %-16s %12.2f %12.2f %12.2f %12llu %12llu\n",
-           key->pid, key->comm,
-           tx_mbps, rx_mbps, total_mbps,
-           (unsigned long long)val->tx_bytes, (unsigned long long)val->rx_bytes);
+    const struct process_stat *pa = (const struct process_stat *)a;
+    const struct process_stat *pb = (const struct process_stat *)b;
+    return (pa->total_mbps < pb->total_mbps) ? 1 : -1;
 }
 
 int main(int argc, char **argv)
@@ -58,14 +59,47 @@ int main(int argc, char **argv)
     int key_count = 0;
     struct timespec ts_start, ts_end;
     double elapsed_time;
+    int top_n = 20;
+    double min_mbps = 0.01;
 
     // Disable output buffering for testing
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
 
-    if (argc != 1) {
-        fprintf(stderr, "Usage: %s\n", argv[0]);
-        return 1;
+    // Parse command-line options
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-n") == 0 || strcmp(argv[i], "--num") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "Error: %s requires an argument\n", argv[i]);
+                return 1;
+            }
+            top_n = atoi(argv[++i]);
+            if (top_n < 1 || top_n > MAX_ENTRIES) {
+                fprintf(stderr, "Error: num must be between 1 and %d\n", MAX_ENTRIES);
+                return 1;
+            }
+        } else if (strcmp(argv[i], "-m") == 0 || strcmp(argv[i], "--min") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "Error: %s requires an argument\n", argv[i]);
+                return 1;
+            }
+            min_mbps = atof(argv[++i]);
+            if (min_mbps < 0) {
+                fprintf(stderr, "Error: min must be >= 0\n");
+                return 1;
+            }
+        } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            printf("Usage: %s [OPTIONS]\n", argv[0]);
+            printf("\nOptions:\n");
+            printf("  -n, --num N    Show top N processes by bandwidth (default: 20)\n");
+            printf("  -m, --min M    Minimum Mbps threshold (default: 0.01)\n");
+            printf("  -h, --help     Show this help message\n");
+            return 0;
+        } else {
+            fprintf(stderr, "Error: Unknown option %s\n", argv[i]);
+            fprintf(stderr, "Use -h or --help for usage information\n");
+            return 1;
+        }
     }
 
     if (setrlimit(RLIMIT_MEMLOCK, &rlim)) {
@@ -196,12 +230,9 @@ int main(int argc, char **argv)
     }
 
     printf("Kprobes attached successfully\n\n");
-    printf("Monitoring network traffic...\n");
-    printf("Press Ctrl+C to stop\n\n");
-    printf("%-7s %-16s %12s %12s %12s %12s %12s\n",
-           "PID", "COMM", "TX (Mbps)", "RX (Mbps)", "TOTAL (Mbps)",
-           "TX BYTES", "RX BYTES");
-    printf("-------- ---------------- ------------ ------------ ------------ ------------ ------------\n");
+    printf("Monitoring network traffic... (showing top %d processes with >%.2f Mbps)\n",
+           top_n, min_mbps);
+    printf("Press Ctrl+C to stop\n");
 
     clock_gettime(CLOCK_MONOTONIC, &ts_start);
 
@@ -214,13 +245,11 @@ int main(int argc, char **argv)
         ts_start = ts_end;
 
         printf("\033[H\033[J");
-        printf("%-7s %-16s %12s %12s %12s %12s %12s\n",
-               "PID", "COMM", "TX (Mbps)", "RX (Mbps)", "TOTAL (Mbps)",
-               "TX BYTES", "RX BYTES");
-        printf("-------- ---------------- ------------ ------------ ------------ ------------ ------------\n");
 
+        // Collect all process statistics
         struct traffic_key keys[MAX_ENTRIES];
         struct traffic_value vals[MAX_ENTRIES];
+        struct process_stat stats[MAX_ENTRIES];
         int count = 0;
 
         for (int i = 0; i < MAX_ENTRIES; i++) {
@@ -228,6 +257,29 @@ int main(int argc, char **argv)
                                      i == 0 ? NULL : &keys[i-1],
                                      &keys[i]) == 0) {
                 if (bpf_map_lookup_elem(map_fd, &keys[i], &vals[i]) == 0) {
+                    stats[count].key = keys[i];
+                    stats[count].val = vals[i];
+
+                    // Find previous value
+                    struct traffic_value *prev_val = NULL;
+                    for (int j = 0; j < key_count; j++) {
+                        if (prev_keys[j].pid == keys[i].pid &&
+                            strcmp(prev_keys[j].comm, keys[i].comm) == 0) {
+                            prev_val = &prev_vals[j];
+                            break;
+                        }
+                    }
+
+                    // Calculate Mbps
+                    if (prev_val) {
+                        stats[count].tx_mbps = (vals[i].tx_bytes - prev_val->tx_bytes) * 8.0 / (elapsed_time * 1000000.0);
+                        stats[count].rx_mbps = (vals[i].rx_bytes - prev_val->rx_bytes) * 8.0 / (elapsed_time * 1000000.0);
+                    } else {
+                        stats[count].tx_mbps = 0;
+                        stats[count].rx_mbps = 0;
+                    }
+                    stats[count].total_mbps = stats[count].tx_mbps + stats[count].rx_mbps;
+
                     count++;
                 }
             } else {
@@ -235,22 +287,64 @@ int main(int argc, char **argv)
             }
         }
 
+        // Filter by min_mbps
+        int filtered_count = 0;
+        struct process_stat filtered[MAX_ENTRIES];
         for (int i = 0; i < count; i++) {
-            struct traffic_value *prev_val = NULL;
+            if (stats[i].total_mbps >= min_mbps) {
+                filtered[filtered_count++] = stats[i];
+            }
+        }
 
-            for (int j = 0; j < key_count; j++) {
-                if (prev_keys[j].pid == keys[i].pid) {
-                    prev_val = &prev_vals[j];
-                    break;
-                }
+        // Sort by total Mbps
+        qsort(filtered, filtered_count, sizeof(struct process_stat), compare_by_total_mbps);
+
+        // Calculate totals
+        double total_tx_mbps = 0, total_rx_mbps = 0;
+        int display_count = (filtered_count < top_n) ? filtered_count : top_n;
+        for (int i = 0; i < display_count; i++) {
+            total_tx_mbps += filtered[i].tx_mbps;
+            total_rx_mbps += filtered[i].rx_mbps;
+        }
+
+        // Print header
+        printf("\033[1;36m");
+        printf("%-7s %-16s %12s %12s %12s %12s %12s\n",
+               "PID", "COMM", "TX (Mbps)", "RX (Mbps)", "TOTAL (Mbps)",
+               "TX BYTES", "RX BYTES");
+        printf("-------- ---------------- ------------ ------------ ------------ ------------ ------------");
+        printf("\033[0m\n");
+
+        // Print top N processes
+        for (int i = 0; i < display_count; i++) {
+            const char *color = "\033[0m";
+            if (filtered[i].total_mbps > 100) {
+                color = "\033[1;31m"; // red
+            } else if (filtered[i].total_mbps > 10) {
+                color = "\033[1;33m"; // yellow
+            } else if (filtered[i].total_mbps > 1) {
+                color = "\033[1;32m"; // green
             }
 
-            if (prev_val) {
-                print_stats(&keys[i], &vals[i], prev_val, elapsed_time);
-            } else {
-                print_stats(&keys[i], &vals[i], &vals[i], elapsed_time);
-            }
+            printf("%s%-7d %-16s %12.2f %12.2f %12.2f %12llu %12llu\033[0m\n",
+                   color,
+                   filtered[i].key.pid, filtered[i].key.comm,
+                   filtered[i].tx_mbps, filtered[i].rx_mbps, filtered[i].total_mbps,
+                   (unsigned long long)filtered[i].val.tx_bytes,
+                   (unsigned long long)filtered[i].val.rx_bytes);
+        }
 
+        // Print summary
+        printf("\n");
+        printf("\033[1;36m");
+        printf("Summary: %d of %d processes shown (threshold: %.2f Mbps)\n",
+               display_count, filtered_count, min_mbps);
+        printf("System Total: TX=%.2f Mbps, RX=%.2f Mbps, TOTAL=%.2f Mbps",
+               total_tx_mbps, total_rx_mbps, total_tx_mbps + total_rx_mbps);
+        printf("\033[0m\n");
+
+        // Store current values for next iteration
+        for (int i = 0; i < count; i++) {
             prev_keys[i] = keys[i];
             prev_vals[i] = vals[i];
         }
