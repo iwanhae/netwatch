@@ -36,8 +36,12 @@ int main(int argc, char **argv)
 {
     struct bpf_object *obj;
     struct bpf_program *prog_send, *prog_recv;
+    struct bpf_program *prog_sendfile64, *prog_sendfile;
+    struct bpf_program *prog_splice64, *prog_vmsplice64;
     struct bpf_map *map;
     struct bpf_link *link_send, *link_recv;
+    struct bpf_link *link_sendfile64, *link_sendfile;
+    struct bpf_link *link_splice64, *link_vmsplice64;
     int map_fd;
     struct sigaction sa = {};
     struct rlimit rlim = {RLIM_INFINITY, RLIM_INFINITY};
@@ -77,6 +81,10 @@ int main(int argc, char **argv)
 
     prog_send = bpf_object__find_program_by_name(obj, "kprobe_sock_sendmsg");
     prog_recv = bpf_object__find_program_by_name(obj, "kretprobe_sock_recvmsg");
+    prog_sendfile64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_sendfile");
+    prog_sendfile = bpf_object__find_program_by_name(obj, "kretprobe_ksys_sendfile");
+    prog_splice64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_splice");
+    prog_vmsplice64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_vmsplice");
 
     if (!prog_send || !prog_recv) {
         fprintf(stderr, "Failed to find eBPF programs\n");
@@ -108,6 +116,46 @@ int main(int argc, char **argv)
         bpf_link__destroy(link_send);
         bpf_object__close(obj);
         return 1;
+    }
+
+    if (prog_sendfile64) {
+        link_sendfile64 = bpf_program__attach(prog_sendfile64);
+        if (libbpf_get_error(link_sendfile64)) {
+            printf("Warning: Could not attach to __x64_sys_sendfile\n");
+            link_sendfile64 = NULL;
+        }
+    } else {
+        link_sendfile64 = NULL;
+    }
+
+    if (prog_sendfile) {
+        link_sendfile = bpf_program__attach(prog_sendfile);
+        if (libbpf_get_error(link_sendfile)) {
+            printf("Warning: Could not attach to ksys_sendfile\n");
+            link_sendfile = NULL;
+        }
+    } else {
+        link_sendfile = NULL;
+    }
+
+    if (prog_splice64) {
+        link_splice64 = bpf_program__attach(prog_splice64);
+        if (libbpf_get_error(link_splice64)) {
+            printf("Warning: Could not attach to __x64_sys_splice\n");
+            link_splice64 = NULL;
+        }
+    } else {
+        link_splice64 = NULL;
+    }
+
+    if (prog_vmsplice64) {
+        link_vmsplice64 = bpf_program__attach(prog_vmsplice64);
+        if (libbpf_get_error(link_vmsplice64)) {
+            printf("Warning: Could not attach to __x64_sys_vmsplice\n");
+            link_vmsplice64 = NULL;
+        }
+    } else {
+        link_vmsplice64 = NULL;
     }
 
     printf("Kprobes attached successfully\n\n");
@@ -176,6 +224,14 @@ int main(int argc, char **argv)
 
     bpf_link__destroy(link_send);
     bpf_link__destroy(link_recv);
+    if (link_sendfile64)
+        bpf_link__destroy(link_sendfile64);
+    if (link_sendfile)
+        bpf_link__destroy(link_sendfile);
+    if (link_splice64)
+        bpf_link__destroy(link_splice64);
+    if (link_vmsplice64)
+        bpf_link__destroy(link_vmsplice64);
     bpf_object__close(obj);
 
     printf("Done!\n");

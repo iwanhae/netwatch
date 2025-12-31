@@ -10,6 +10,10 @@ netwatch is an eBPF-based CLI tool for monitoring network traffic (Mbps) by proc
 - Shows total bytes transferred
 - Uses eBPF kprobes for efficient monitoring
 - Minimal overhead
+- Monitors multiple data transfer methods:
+  - Socket send/recv operations (`sock_sendmsg`, `sock_recvmsg`)
+  - File transfers (`sendfile`)
+  - Splice operations (`splice`, `vmsplice`)
 
 ## Requirements
 
@@ -59,10 +63,24 @@ Press `Ctrl+C` to stop monitoring.
 
 netwatch uses eBPF kprobes to hook into the kernel networking stack:
 
-1. **kprobe on tcp_sendmsg**: Tracks transmitted data as it's sent
-2. **kretprobe on tcp_cleanup_rbuf**: Tracks received data as it's processed
+1. **kprobe on sock_sendmsg**: Tracks transmitted data as it's sent via sockets
+2. **kretprobe on sock_recvmsg**: Tracks received data as it's processed via sockets
+3. **kretprobe on sendfile**: Tracks file-to-socket transfers (used by web servers)
+4. **kretprobe on splice**: Tracks pipe-to-pipe/pipe-to-socket data transfers
+5. **kretprobe on vmsplice**: Tracks user memory-to-pipe data transfers
 
-The eBPF program runs in the kernel space and collects statistics per process. The user-space component reads these statistics and displays them in real-time.
+These hooks capture data at the kernel level, ensuring all network traffic is tracked regardless of application-level protocol or method used.
+
+### Monitoring Methods
+
+The tool monitors several kernel functions:
+
+| Method | Function | Use Case |
+|--------|----------|----------|
+| Socket I/O | `sock_sendmsg`, `sock_recvmsg` | Standard TCP/UDP send/recv |
+| File Transfer | `sendfile` | Efficient file serving (web servers) |
+| Splice | `splice` | Zero-copy data transfer between file descriptors |
+| Vmsplice | `vmsplice` | Zero-copy transfer from user memory to pipe |
 
 ## Cleanup
 
@@ -94,6 +112,8 @@ If the kernel doesn't support eBPF, ensure you're running a recent kernel (5.0+)
 ```bash
 uname -r
 ```
+
+Some probes may fail to attach depending on kernel version. The tool will display warnings for these but continue with available probes.
 
 ## License
 
