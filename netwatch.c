@@ -44,13 +44,15 @@ static int compare_by_total_mbps(const void *a, const void *b)
 int main(int argc, char **argv)
 {
     struct bpf_object *obj;
-    struct bpf_program *prog_send, *prog_recv;
+    struct bpf_program *prog_send_ret, *prog_recv;
     struct bpf_program *prog_sendfile64, *prog_sendfile;
     struct bpf_program *prog_splice64, *prog_vmsplice64;
+    struct bpf_program *prog_writev, *prog_write, *prog_sendto, *prog_sendmsg;
     struct bpf_map *map;
-    struct bpf_link *link_send, *link_recv;
+    struct bpf_link *link_send, *link_send_ret, *link_recv;
     struct bpf_link *link_sendfile64, *link_sendfile;
     struct bpf_link *link_splice64, *link_vmsplice64;
+    struct bpf_link *link_writev, *link_write, *link_sendto, *link_sendmsg_sys;
     int map_fd;
     struct sigaction sa = {};
     struct rlimit rlim = {RLIM_INFINITY, RLIM_INFINITY};
@@ -139,15 +141,19 @@ int main(int argc, char **argv)
     struct bpf_program *prog_do_sendfile = NULL;
     struct bpf_link *link_do_sendfile = NULL;
 
-    prog_send = bpf_object__find_program_by_name(obj, "kprobe_sock_sendmsg");
+    prog_send_ret = bpf_object__find_program_by_name(obj, "kretprobe_sock_sendmsg");
     prog_recv = bpf_object__find_program_by_name(obj, "kretprobe_sock_recvmsg");
     prog_sendfile = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_sendfile");
     prog_sendfile64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_sendfile64");
     prog_do_sendfile = bpf_object__find_program_by_name(obj, "kretprobe_do_sendfile");
     prog_splice64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_splice");
     prog_vmsplice64 = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_vmsplice");
+    prog_writev = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_writev");
+    prog_write = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_write");
+    prog_sendto = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_sendto");
+    prog_sendmsg = bpf_object__find_program_by_name(obj, "kretprobe___x64_sys_sendmsg");
 
-    if (!prog_send || !prog_recv) {
+    if (!prog_recv) {
         fprintf(stderr, "Failed to find eBPF programs\n");
         bpf_object__close(obj);
         return 1;
@@ -164,25 +170,29 @@ int main(int argc, char **argv)
 
     printf("Attaching kprobes...\n");
 
-    link_send = bpf_program__attach_kprobe(prog_send, false, "sock_sendmsg");
-    if (libbpf_get_error(link_send)) {
-        fprintf(stderr, "Failed to attach kprobe to sock_sendmsg\n");
-        bpf_object__close(obj);
-        return 1;
+    if (prog_send_ret) {
+        link_send_ret = bpf_program__attach_kprobe(prog_send_ret, true, "sock_sendmsg");
+        if (libbpf_get_error(link_send_ret)) {
+            printf("Warning: Could not attach kretprobe to sock_sendmsg\n");
+            link_send_ret = NULL;
+        }
+    } else {
+        link_send_ret = NULL;
     }
 
     link_recv = bpf_program__attach_kprobe(prog_recv, true, "sock_recvmsg");
     if (libbpf_get_error(link_recv)) {
         fprintf(stderr, "Failed to attach kretprobe to sock_recvmsg\n");
-        bpf_link__destroy(link_send);
+        if (link_send_ret)
+            bpf_link__destroy(link_send_ret);
         bpf_object__close(obj);
         return 1;
     }
 
     if (prog_sendfile64) {
-        link_sendfile64 = bpf_program__attach(prog_sendfile64);
+        link_sendfile64 = bpf_program__attach_kprobe(prog_sendfile64, true, "__x64_sys_sendfile64");
         if (libbpf_get_error(link_sendfile64)) {
-            printf("Warning: Could not attach to __x64_sys_sendfile\n");
+            printf("Warning: Could not attach to __x64_sys_sendfile64\n");
             link_sendfile64 = NULL;
         }
     } else {
@@ -190,7 +200,7 @@ int main(int argc, char **argv)
     }
 
     if (prog_sendfile) {
-        link_sendfile = bpf_program__attach(prog_sendfile);
+        link_sendfile = bpf_program__attach_kprobe(prog_sendfile, true, "__x64_sys_sendfile");
         if (libbpf_get_error(link_sendfile)) {
             printf("Warning: Could not attach to __x64_sys_sendfile\n");
             link_sendfile = NULL;
@@ -200,7 +210,7 @@ int main(int argc, char **argv)
     }
 
     if (prog_do_sendfile) {
-        link_do_sendfile = bpf_program__attach(prog_do_sendfile);
+        link_do_sendfile = bpf_program__attach_kprobe(prog_do_sendfile, true, "do_sendfile");
         if (libbpf_get_error(link_do_sendfile)) {
             printf("Warning: Could not attach to do_sendfile\n");
             link_do_sendfile = NULL;
@@ -210,7 +220,7 @@ int main(int argc, char **argv)
     }
 
     if (prog_splice64) {
-        link_splice64 = bpf_program__attach(prog_splice64);
+        link_splice64 = bpf_program__attach_kprobe(prog_splice64, true, "__x64_sys_splice");
         if (libbpf_get_error(link_splice64)) {
             printf("Warning: Could not attach to __x64_sys_splice\n");
             link_splice64 = NULL;
@@ -220,13 +230,53 @@ int main(int argc, char **argv)
     }
 
     if (prog_vmsplice64) {
-        link_vmsplice64 = bpf_program__attach(prog_vmsplice64);
+        link_vmsplice64 = bpf_program__attach_kprobe(prog_vmsplice64, true, "__x64_sys_vmsplice");
         if (libbpf_get_error(link_vmsplice64)) {
             printf("Warning: Could not attach to __x64_sys_vmsplice\n");
             link_vmsplice64 = NULL;
         }
     } else {
         link_vmsplice64 = NULL;
+    }
+
+    if (prog_writev) {
+        link_writev = bpf_program__attach_kprobe(prog_writev, true, "__x64_sys_writev");
+        if (libbpf_get_error(link_writev)) {
+            printf("Warning: Could not attach to __x64_sys_writev\n");
+            link_writev = NULL;
+        }
+    } else {
+        link_writev = NULL;
+    }
+
+    if (prog_write) {
+        link_write = bpf_program__attach_kprobe(prog_write, true, "__x64_sys_write");
+        if (libbpf_get_error(link_write)) {
+            printf("Warning: Could not attach to __x64_sys_write\n");
+            link_write = NULL;
+        }
+    } else {
+        link_write = NULL;
+    }
+
+    if (prog_sendto) {
+        link_sendto = bpf_program__attach_kprobe(prog_sendto, true, "__x64_sys_sendto");
+        if (libbpf_get_error(link_sendto)) {
+            printf("Warning: Could not attach to __x64_sys_sendto\n");
+            link_sendto = NULL;
+        }
+    } else {
+        link_sendto = NULL;
+    }
+
+    if (prog_sendmsg) {
+        link_sendmsg_sys = bpf_program__attach_kprobe(prog_sendmsg, true, "__x64_sys_sendmsg");
+        if (libbpf_get_error(link_sendmsg_sys)) {
+            printf("Warning: Could not attach to __x64_sys_sendmsg\n");
+            link_sendmsg_sys = NULL;
+        }
+    } else {
+        link_sendmsg_sys = NULL;
     }
 
     printf("Kprobes attached successfully\n\n");
@@ -354,6 +404,8 @@ int main(int argc, char **argv)
     printf("\n\nCleaning up...\n");
 
     bpf_link__destroy(link_send);
+    if (link_send_ret)
+        bpf_link__destroy(link_send_ret);
     bpf_link__destroy(link_recv);
     if (link_sendfile64)
         bpf_link__destroy(link_sendfile64);
@@ -365,6 +417,14 @@ int main(int argc, char **argv)
         bpf_link__destroy(link_splice64);
     if (link_vmsplice64)
         bpf_link__destroy(link_vmsplice64);
+    if (link_writev)
+        bpf_link__destroy(link_writev);
+    if (link_write)
+        bpf_link__destroy(link_write);
+    if (link_sendto)
+        bpf_link__destroy(link_sendto);
+    if (link_sendmsg_sys)
+        bpf_link__destroy(link_sendmsg_sys);
     bpf_object__close(obj);
 
     printf("Done!\n");

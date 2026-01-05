@@ -70,13 +70,15 @@ static __always_inline void update_rx(__u64 len)
     }
 }
 
-SEC("kprobe/sock_sendmsg")
-int kprobe_sock_sendmsg(struct pt_regs *ctx)
+SEC("kretprobe/sock_sendmsg")
+int kretprobe_sock_sendmsg(struct pt_regs *ctx)
 {
-    size_t len;
+    int ret = PT_REGS_RC(ctx);
 
-    bpf_probe_read_kernel(&len, sizeof(len), (void *)PT_REGS_PARM3(ctx));
-    update_tx(len);
+    if (ret <= 0)
+        return 0;
+
+    update_tx(ret);
 
     return 0;
 }
@@ -148,6 +150,58 @@ int kretprobe_sys_splice(struct pt_regs *ctx)
 
 SEC("kretprobe/__x64_sys_vmsplice")
 int kretprobe_sys_vmsplice(struct pt_regs *ctx)
+{
+    ssize_t ret = PT_REGS_RC(ctx);
+
+    if (ret <= 0)
+        return 0;
+
+    update_tx(ret);
+
+    return 0;
+}
+
+SEC("kretprobe/__x64_sys_writev")
+int kretprobe_sys_writev(struct pt_regs *ctx)
+{
+    ssize_t ret = PT_REGS_RC(ctx);
+
+    if (ret <= 0)
+        return 0;
+
+    update_tx(ret);
+
+    return 0;
+}
+
+SEC("kretprobe/__x64_sys_write")
+int kretprobe_sys_write(struct pt_regs *ctx)
+{
+    ssize_t ret = PT_REGS_RC(ctx);
+
+    if (ret <= 0)
+        return 0;
+
+    update_tx(ret);
+
+    return 0;
+}
+
+SEC("kretprobe/__x64_sys_sendto")
+int kretprobe_sys_sendto(struct pt_regs *ctx)
+{
+    ssize_t ret = PT_REGS_RC(ctx);
+
+    if (ret <= 0)
+        return 0;
+
+    update_tx(ret);
+
+    return 0;
+}
+
+SEC("kretprobe/__x64_sys_sendmsg")
+int kretprobe_sys_sendmsg(struct pt_regs *ctx)
 {
     ssize_t ret = PT_REGS_RC(ctx);
 

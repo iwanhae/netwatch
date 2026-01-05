@@ -82,7 +82,7 @@ fi
 # Test 3: Start netwatch
 info "Starting netwatch..."
 cd "$PROJECT_DIR"
-sudo ./netwatch > /tmp/netwatch.log 2>&1 &
+sudo ./netwatch -m 0 > /tmp/netwatch.log 2>&1 &
 NETWATCH_PID=$!
 sleep 4
 
